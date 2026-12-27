@@ -4,7 +4,7 @@
 --               /cmds (or /commands) opens the Commands window (list + search, + to collapse, X to close)
 --               /admin (or /panel) opens or closes the Admin Panel
 -- ADMIN PANEL   press  ,  (the comma key) or tap the "Admin" button. Only players with a rank can open it.
---               Tabs: Home - Players - Chat - Commands - Misc - Combat - Defense - Target - Toys
+--               Tabs: Home - Players - Chat - Commands - Defense - Player - Combat - Target - Blobman - Toys
 --               "+" next to "-" and "X": Support Games and Credits
 -- RANKS         Mods < Admin < HeadAdmin < Co owner < Owner. ONE list, used by the command bar, the panel
 --               and the chat name colors (edit it in the "Ranks" section below).
@@ -1306,11 +1306,16 @@ local winBar = make("Frame", {
 }, win)
 
 -- Tabs bar (right under the title bar)
-local winTabs = make("Frame", {
+local winTabs = make("ScrollingFrame", {
 	Name = "Tabs",
 	BackgroundColor3 = BLACK,
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
+	ClipsDescendants = true,
+	ScrollingDirection = Enum.ScrollingDirection.X,
+	ScrollBarThickness = 0,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	ElasticBehavior = Enum.ElasticBehavior.Never,
 	Position = UDim2.new(0, 0, 0, 21),
 	Size = UDim2.new(1, 0, 0, 20),
 	ZIndex = 7,
@@ -3675,648 +3680,1265 @@ function Shared.setProtection(key, on)
 end
 
 
--- ===================== MISC / COMBAT / DEFENSE / TARGET / TOYS (ResoHub layout) =====================
-local MiscPage, CombatPage, ProtectionsPage, TargetPage, ToysPage
+-- ===================== RESOHUB TABS (Home, Defense, Player, Combat, Target, Blobman, Toys) =====================
+-- Same groupboxes, toggles, sliders and dropdowns as ResoHub, drawn in this panel's black see-through look.
+local FP = {}
+do
+    local DD_BG = Color3.fromRGB(18, 18, 18)
+    local DD_STROKE = Color3.fromRGB(55, 55, 55)
+    local DD_HOVER = Color3.fromRGB(40, 40, 40)
 
-local okTabs, errTabs = pcall(function()
-    local ReplicatedStorage = game:GetService("ReplicatedStorage")
-    local DARK = Color3.fromRGB(28, 28, 28)
-    local BOX = Color3.fromRGB(36, 36, 36)
-    local EDGE = Color3.fromRGB(70, 70, 70)
-    local YELLOW = Color3.fromRGB(255, 235, 60) -- ResoHub accent (change this to recolor these tabs)
-    local DIM = Color3.fromRGB(120, 120, 120)
+    local function notAvailable(name)
+        showToast("Not available", name .. " needs a remote this game doesn't have", "error")
+    end
 
-    local flags = {}
-    local values = { walk = 16, jump = 50, fly = 1, spin = 15, animSpeed = 1 }
+    local function hum()
+        return localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+    end
+    local function root()
+        return localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+    end
 
-    local function edge(obj, radius)
-        make("UICorner", { CornerRadius = UDim.new(0, radius or 4) }, obj)
-        make("UIStroke", { Color = EDGE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, obj)
+    -- is this gui object really showing (it and every parent up to the window are visible)?
+    local function isShown(obj)
+        while obj and obj ~= win do
+            if obj:IsA("GuiObject") and not obj.Visible then return false end
+            obj = obj.Parent
+        end
+        return obj == win and win.Visible
     end
-    local function label(parent, str, size, color, props)
-        local all = { BackgroundTransparency = 1, Font = Enum.Font.SourceSans, Text = str, TextSize = size,
-            TextColor3 = color or WHITE, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 8 }
-        for k, v in pairs(props or {}) do all[k] = v end
-        return make("TextLabel", all, parent)
-    end
-    local function vlist(parent, gap)
-        return make("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }, parent)
-    end
-    local function stack(parent, order)
-        local f = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order, ZIndex = 7 }, parent)
-        return f
-    end
-    local counter = 0
-    local function nextOrder() counter += 1 return counter end
 
+    local function winScale()
+        local s = win:FindFirstChildOfClass("UIScale")
+        return s and s.Scale or 1
+    end
+
+    ------------------------------------------------------------------ page + columns
     local function newPage(name)
-        local page = make("ScrollingFrame", { Name = name, BackgroundTransparency = 1, BorderSizePixel = 0,
-            Size = UDim2.new(1, 0, 1, 0), CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3, ScrollBarImageColor3 = YELLOW,
-            Visible = false, ZIndex = 7 }, Content)
-        local function column(x)
-            local c = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(x, 3, 0, 3),
-                Size = UDim2.new(0.5, -7, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 7 }, page)
-            vlist(c, 6)
+        local page = make("ScrollingFrame", {
+            Name = name, BackgroundTransparency = 1, BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 1, 0), CanvasSize = UDim2.new(0, 0, 0, 0),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3,
+            ScrollBarImageColor3 = Accent, ScrollingDirection = Enum.ScrollingDirection.Y,
+            Visible = false, ZIndex = 3,
+        }, Content)
+        local lay = Instance.new("UIListLayout", page)
+        lay.Padding = UDim.new(0, 6)
+        lay.SortOrder = Enum.SortOrder.LayoutOrder
+        local pad = Instance.new("UIPadding", page)
+        pad.PaddingTop, pad.PaddingBottom = UDim.new(0, 4), UDim.new(0, 10)
+        pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 4), UDim.new(0, 8)
+
+        local cols = make("Frame", { Name = "Columns", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 10, ZIndex = 3 }, page)
+        local colLay = Instance.new("UIListLayout", cols)
+        colLay.FillDirection = Enum.FillDirection.Horizontal
+        colLay.Padding = UDim.new(0, 6)
+        colLay.SortOrder = Enum.SortOrder.LayoutOrder
+        local function column(order)
+            local c = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0.5, -3, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = order, ZIndex = 3 }, cols)
+            local l = Instance.new("UIListLayout", c)
+            l.Padding = UDim.new(0, 6)
+            l.SortOrder = Enum.SortOrder.LayoutOrder
             return c
         end
-        return page, column(0), column(0.5)
+        return page, column(1), column(2)
     end
 
-    -- a ResoHub group box: tap the title bar to minimize / open it
-    local function group(column, title)
-        local box = make("Frame", { BackgroundColor3 = DARK, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder(), ZIndex = 7 }, column)
-        edge(box, 6)
-        vlist(box, 0)
-        local head = make("TextButton", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 28), Text = "",
-            LayoutOrder = 1, ZIndex = 8 }, box)
-        label(head, title, 17, WHITE, { Position = UDim2.new(0, 8, 0, 0), Size = UDim2.new(1, -34, 1, 0), Font = Enum.Font.SourceSansBold })
-        local arrow = label(head, "v", 17, YELLOW, { Position = UDim2.new(1, -24, 0, 0), Size = UDim2.new(0, 16, 1, 0), Font = Enum.Font.SourceSansBold })
-        local line = make("Frame", { BackgroundColor3 = EDGE, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 1), LayoutOrder = 2, ZIndex = 8 }, box)
-        local body = stack(box, 3)
-        vlist(body, 6)
-        make("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8) }, body)
-        bind(head.Activated, function()
-            body.Visible = not body.Visible
-            line.Visible = body.Visible
-            arrow.Text = body.Visible and "v" or ">"
-        end)
-        return body
+    ------------------------------------------------------------------ groupbox (ResoHub look)
+    local boxOrder = 0
+    local function body(box)
+        local pad = Instance.new("UIPadding", box)
+        pad.PaddingTop, pad.PaddingBottom = UDim.new(0, 6), UDim.new(0, 8)
+        pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
+        local lay = Instance.new("UIListLayout", box)
+        lay.Padding = UDim.new(0, 6)
+        lay.SortOrder = Enum.SortOrder.LayoutOrder
+    end
+    local function groupbox(column, title)
+        boxOrder += 1
+        local box = make("Frame", {
+            Name = title, BackgroundColor3 = BLACK, BackgroundTransparency = 0.6, BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = boxOrder, ZIndex = 4,
+        }, column)
+        Instance.new("UICorner", box).CornerRadius = UDim.new(0, 4)
+        body(box)
+        local head = lbl(box, title, 14, TextHi)
+        head.Size = UDim2.new(1, 0, 0, 18)
+        head.LayoutOrder = -2
+        head.ZIndex = 5
+        make("Frame", { BackgroundColor3 = WHITE, BackgroundTransparency = 0.85, BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 0, 1), LayoutOrder = -1, ZIndex = 5 }, box)
+        return box
     end
 
-    -- controls with no callback are shown greyed out (layout only)
-    local function slider(body, name, min, max, default, callback)
-        local row = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 39), LayoutOrder = nextOrder(), ZIndex = 8 }, body)
-        label(row, name, 15, callback and WHITE or DIM, { Size = UDim2.new(1, 0, 0, 16) })
-        local track = make("TextButton", { BackgroundColor3 = BOX, BorderSizePixel = 0, AutoButtonColor = false, Text = "",
-            Position = UDim2.new(0, 0, 0, 19), Size = UDim2.new(1, 0, 0, 18), ZIndex = 8 }, row)
-        edge(track, 4)
-        local fill = make("Frame", { BackgroundColor3 = callback and YELLOW or DIM, BorderSizePixel = 0,
-            Size = UDim2.new(math.clamp((default - min) / (max - min), 0.01, 1), 0, 1, 0), ZIndex = 8 }, track)
-        make("UICorner", { CornerRadius = UDim.new(0, 4) }, fill)
-        local number = label(track, default .. "/" .. max, 14, WHITE, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 9,
-            TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0, TextStrokeColor3 = BLACK,
-            Font = Enum.Font.SourceSansBold })
-        if not callback then return end
-        local dragging = false
-        local function set(x)
-            local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
-            local value = math.floor(min + (max - min) * rel + 0.5)
-            fill.Size = UDim2.new(math.max(rel, 0.01), 0, 1, 0)
-            number.Text = value .. "/" .. max
-            callback(value)
-        end
-        local function press(input)
-            return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
-        end
-        bind(track.InputBegan, function(input) if press(input) then dragging = true set(input.Position.X) end end)
-        bind(UserInputService.InputChanged, function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                set(input.Position.X)
-            end
-        end)
-        bind(UserInputService.InputEnded, function(input) if press(input) then dragging = false end end)
-    end
-
-    local function check(body, name, default, callback)
-        local row = make("TextButton", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), Text = "",
-            LayoutOrder = nextOrder(), ZIndex = 8 }, body)
-        local square = make("Frame", { BackgroundColor3 = BOX, BorderSizePixel = 0, Position = UDim2.new(0, 0, 0, 1),
-            Size = UDim2.new(0, 20, 0, 20), ZIndex = 8 }, row)
-        edge(square, 4)
-        local mark = label(square, "✓", 18, BLACK, { Size = UDim2.new(1, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Center,
-            Font = Enum.Font.SourceSansBold, ZIndex = 9, Visible = false })
-        local text = label(row, name, 15, DIM, { Position = UDim2.new(0, 28, 0, 0), Size = UDim2.new(1, -28, 1, 0),
-            TextTruncate = Enum.TextTruncate.AtEnd })
-        if not callback then return end
-        local on = default == true
-        local function paint()
-            square.BackgroundColor3 = on and YELLOW or BOX
-            mark.Visible = on
-            text.TextColor3 = on and WHITE or Color3.fromRGB(190, 190, 190)
-        end
-        paint()
-        bind(row.Activated, function()
-            on = not on
-            paint()
-            callback(on)
-        end)
-    end
-
-    -- ResoHub "Select": tap to open the list, tap an item (or the box again) to close it
-    local function drop(body, name, getValues, default, callback)
-        local holder = stack(body, nextOrder())
-        vlist(holder, 3)
-        label(holder, name, 15, callback and WHITE or DIM, { Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 1 })
-        local head = make("TextButton", { BackgroundColor3 = BOX, BorderSizePixel = 0, AutoButtonColor = false, Text = "",
-            Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 2, ZIndex = 8 }, holder)
-        edge(head, 4)
-        local shown = label(head, default or "Select", 15, callback and WHITE or DIM,
-            { Position = UDim2.new(0, 8, 0, 0), Size = UDim2.new(1, -32, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
-        local arrow = label(head, "^", 16, Color3.fromRGB(190, 190, 190), { Position = UDim2.new(1, -20, 0, 0), Size = UDim2.new(0, 14, 1, 0) })
-        local list = make("ScrollingFrame", { BackgroundColor3 = BOX, BorderSizePixel = 0, Visible = false, LayoutOrder = 3,
-            Size = UDim2.new(1, 0, 0, 0), CanvasSize = UDim2.new(0, 0, 0, 0), ScrollBarThickness = 3,
-            ScrollBarImageColor3 = YELLOW, ZIndex = 8 }, holder)
-        edge(list, 4)
-        vlist(list, 0)
-        local items, chosen = {}, default
-        local function close() list.Visible = false arrow.Text = "^" end
-        bind(head.Activated, function()
-            if list.Visible then close() return end
-            for _, item in ipairs(items) do item:Destroy() end
-            table.clear(items)
-            local choices = type(getValues) == "function" and getValues() or getValues
-            for i, value in ipairs(choices) do
-                local item = make("TextButton", { BackgroundColor3 = EDGE, BackgroundTransparency = value == chosen and 0.3 or 1,
-                    BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 22), Font = Enum.Font.SourceSans, Text = "  " .. value,
-                    TextSize = 15, TextColor3 = value == chosen and YELLOW or WHITE, TextXAlignment = Enum.TextXAlignment.Left,
-                    LayoutOrder = i, ZIndex = 9 }, list)
-                table.insert(items, item)
-                item.Activated:Connect(function()
-                    chosen = value
-                    shown.Text = value
-                    close()
-                    if callback then callback(value) end
-                end)
-            end
-            list.Size = UDim2.new(1, 0, 0, math.min(#choices, 5) * 22)
-            list.CanvasSize = UDim2.new(0, 0, 0, #choices * 22)
-            list.Visible = true
-            arrow.Text = "v"
-        end)
-    end
-
-    local function button(body, name, callback)
-        local b = make("TextButton", { BackgroundColor3 = BOX, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 24),
-            Font = Enum.Font.SourceSansBold, Text = name, TextSize = 15, TextColor3 = callback and WHITE or DIM,
-            AutoButtonColor = callback ~= nil, LayoutOrder = nextOrder(), ZIndex = 8 }, body)
-        edge(b, 4)
-        if callback then bind(b.Activated, callback) end
-    end
-
-    -- box with its own tab buttons (ResoHub "Tabbox")
-    local function tabbox(column, names)
-        local box = make("Frame", { BackgroundColor3 = DARK, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder(), ZIndex = 7 }, column)
-        edge(box, 6)
-        vlist(box, 0)
-        local row = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 1, ZIndex = 8 }, box)
-        local bodies, buttons = {}, {}
-        local function show(index)
-            for i, body in ipairs(bodies) do
-                body.Visible = i == index
-                buttons[i].TextColor3 = i == index and YELLOW or DIM
-                buttons[i].BackgroundTransparency = i == index and 0 or 1
-            end
-        end
+    -- groupbox with little tabs on top (ResoHub "Tabbox"); returns { [tabName] = container }
+    local function tabbox(column, title, names)
+        local box = groupbox(column, title)
+        local bar = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 0, ZIndex = 5 }, box)
+        local barLay = Instance.new("UIListLayout", bar)
+        barLay.FillDirection = Enum.FillDirection.Horizontal
+        barLay.Padding = UDim.new(0, 4)
+        local tabs, buttons = {}, {}
         for i, name in ipairs(names) do
-            local tab = make("TextButton", { BackgroundColor3 = BOX, BorderSizePixel = 0, Position = UDim2.new((i - 1) / #names, 0, 0, 0),
-                Size = UDim2.new(1 / #names, 0, 1, 0), Font = Enum.Font.SourceSansBold, Text = name, TextSize = 15, ZIndex = 8 }, row)
-            buttons[i] = tab
-            local body = stack(box, 1 + i)
-            vlist(body, 6)
-            make("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8),
-                PaddingRight = UDim.new(0, 8) }, body)
-            bodies[i] = body
-            bind(tab.Activated, function() show(i) end)
-        end
-        show(1)
-        return bodies
-    end
-
-    ------------------------------------------------------------------ helpers for the working features
-    local function parts()
-        local character = localPlayer.Character
-        if not character then return end
-        return character, character:FindFirstChild("HumanoidRootPart"), character:FindFirstChildOfClass("Humanoid")
-    end
-    local function playerNames()
-        local names = {}
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= localPlayer then table.insert(names, p.Name) end
-        end
-        return names
-    end
-    local function locations()
-        local found, names = {}, {}
-        local folder = Workspace:FindFirstChild("Waypoints")
-        if folder then
-            for _, child in ipairs(folder:GetChildren()) do
-                if child.Name ~= "CharacterWaypoint" then
-                    found[child.Name] = child
-                    table.insert(names, child.Name)
+            local b = make("TextButton", {
+                BackgroundColor3 = BLACK, BackgroundTransparency = i == 1 and 0.3 or 0.7, BorderSizePixel = 0,
+                Size = UDim2.new(1 / #names, -4 + 4 / #names, 1, 0), Font = Enum.Font.SourceSansBold, Text = name,
+                TextColor3 = i == 1 and WHITE or TextMid, TextSize = 14, AutoButtonColor = false, LayoutOrder = i, ZIndex = 6,
+            }, bar)
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+            local holder = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1, Visible = i == 1, ZIndex = 5 }, box)
+            local l = Instance.new("UIListLayout", holder)
+            l.Padding = UDim.new(0, 6)
+            l.SortOrder = Enum.SortOrder.LayoutOrder
+            tabs[name] = holder
+            buttons[name] = b
+            bind(b.Activated, function()
+                for n, h in pairs(tabs) do
+                    h.Visible = n == name
+                    buttons[n].BackgroundTransparency = n == name and 0.3 or 0.7
+                    buttons[n].TextColor3 = n == name and WHITE or TextMid
                 end
-            end
-        end
-        local spawn = Workspace:FindFirstChild("SpawnLocation")
-        if spawn then found.SpawnLocation = spawn table.insert(names, "SpawnLocation") end
-        table.sort(names)
-        return names, found
-    end
-    local location, target
-    local function goToLocation()
-        local _, found = locations()
-        local spot = location and found[location]
-        local _, root = parts()
-        if spot and root then
-            local cf = spot:IsA("BasePart") and spot.CFrame or spot:GetPivot()
-            root.CFrame = cf + Vector3.new(0, 5, 0)
-        end
-    end
-    local function remote(folder, name)
-        local f = ReplicatedStorage:FindFirstChild(folder)
-        return f and f:FindFirstChild(name)
-    end
-    local voidHeight = Workspace.FallenPartsDestroyHeight
-
-    ------------------------------------------------------------------ Misc (player)
-    do
-        local page, left, right = newPage("MiscPage")
-        MiscPage = page
-
-        local g = group(left, "Values")
-        slider(g, "Walk Speed", 16, 1000, 16, function(v) values.walk = v end)
-        slider(g, "Jump Power", 50, 1000, 50, function(v) values.jump = v end)
-        slider(g, "Flight Speed", 1, 20, 1, function(v) values.fly = v end)
-        slider(g, "Spin Speed", 5, 1000, 15, function(v) values.spin = v end)
-
-        g = group(left, "Character")
-        check(g, "Flight", false, function(on) flags.fly = on end)
-        check(g, "Walkspeed", false, function(on)
-            flags.walk = on
-            local _, _, hum = parts()
-            if hum and not on then hum.WalkSpeed = 16 end
-        end)
-        check(g, "Jump Power", false, function(on)
-            flags.jump = on
-            local _, _, hum = parts()
-            if hum and not on then hum.JumpPower = 24 end
-        end)
-        check(g, "Character Spin", false, function(on) flags.spin = on end)
-        check(g, "Noclip", false, function(on) flags.noclip = on end)
-        check(g, "Inf Jump", false, function(on) flags.infjump = on end)
-        check(g, "Position Desync", false)
-
-        g = group(right, "Teleporting")
-        drop(g, "Location", function() return (locations()) end, nil, function(v) location = v goToLocation() end)
-        check(g, "Make Spawn Location", false, function(on) flags.spawn = on end)
-        check(g, "Loop TP to Location", false, function(on) flags.loopPlace = on end)
-
-        g = group(right, "Players")
-        drop(g, "Targets", playerNames, nil, function(v) target = v end)
-        check(g, "Spectate Player", false, function(on)
-            local p = target and Players:FindFirstChild(target)
-            if on and p then startViewing(p) else stopViewing() end
-        end)
-        check(g, "Loop TP to Player", false, function(on) flags.loopPlayer = on end)
-
-        g = group(right, "Look Event Figures")
-        drop(g, "Figure", { "Sideways", "Upside Down" }, "Sideways")
-        check(g, "Enabled", false)
-        check(g, "Show Locally", true)
-
-        g = group(right, "Animations")
-        local ANIMS = {
-		["Struggle"] = "rbxassetid://7047322890",
-		["Faint"] = "rbxassetid://181526230",
-		["Floor Faint"] = "rbxassetid://181525546",
-		["Levitate"] = "rbxassetid://313762630",
-		["Spinner"] = "rbxassetid://188632011",
-		["Spin Dance"] = "rbxassetid://429730430",
-		["Spin Dance 2"] = "rbxassetid://186934910",
-		["Float Sit"] = "rbxassetid://179224234",
-		["Scared"] = "rbxassetid://180612465",
-		["Floating Head"] = "rbxassetid://121572214",
-		["Crouch"] = "rbxassetid://182724289",
-		["Moving Dance"] = "rbxassetid://429703734",
-		["Bow Down"] = "rbxassetid://204292303",
-		["Sword Slam"] = "rbxassetid://204295235",
-		["Insane"] = "rbxassetid://33796059",
-		["Mega Insane"] = "rbxassetid://184574340",
-		["Sword Slice"] = "rbxassetid://35978879",
-		["Loop Head"] = "rbxassetid://35154961",
-		["Floor Crawl"] = "rbxassetid://282574440",
-		["Dino Walk"] = "rbxassetid://204328711",
-		["Weird Back"] = "rbxassetid://215384594",
-		["Moon Dance"] = "rbxassetid://45834924",
-		["Full Punch"] = "rbxassetid://204062532",
-		["Full Swing"] = "rbxassetid://218504594",
-		["Arm Turbine"] = "rbxassetid://259438880",
-		["Barrel Roll"] = "rbxassetid://136801964",
-		["Arm Detach"] = "rbxassetid://33169583",
-		["Insane Arms"] = "rbxassetid://27432691",
-        }
-        local animNames = {}
-        for name in pairs(ANIMS) do table.insert(animNames, name) end
-        table.sort(animNames)
-        local picked, track = "Struggle", nil
-        local function stopAnim() if track then track:Stop() track = nil end end
-        local function playAnim()
-            stopAnim()
-            local _, _, hum = parts()
-            if not hum then return end
-            pcall(function()
-                local animation = Instance.new("Animation")
-                animation.AnimationId = ANIMS[picked]
-                track = hum:LoadAnimation(animation)
-                track.Looped = true
-                track:Play()
-                track:AdjustSpeed(values.animSpeed)
             end)
         end
-        drop(g, "Animation to Play", animNames, picked, function(v)
-            picked = v
-            if flags.anim then playAnim() end
-        end)
-        slider(g, "Animation Speed", 1, 10, 1, function(v)
-            values.animSpeed = v
-            if track then track:AdjustSpeed(v) end
-        end)
-        check(g, "Toggle Animation", false, function(on)
-            flags.anim = on
-            if on then playAnim() else stopAnim() end
-        end)
-        table.insert(extraCleanups, stopAnim)
+        return tabs, box
     end
 
-    ------------------------------------------------------------------ Combat (layout)
-    do
-        local page, left, right = newPage("CombatPage")
-        CombatPage = page
+    ------------------------------------------------------------------ elements
+    local order = 0
+    local function nextOrder() order += 1 return order end
 
-        local g = group(left, "Grabs")
-        check(g, "Toggle Grabs", false)
-
-        g = group(right, "Line")
-        slider(g, "Extend speed", 1, 15, 1)
-        check(g, "Toggle Extend Line", false)
-        slider(g, "Strength", 300, 5000, 400)
-        check(g, "Super Strength", false)
-
-        g = group(left, "Auras")
-        slider(g, "Aura Distance", 5, 50, 10)
-        slider(g, "Magnetic Speed", 1, 100, 20)
-        check(g, "Toggle Auras", false)
-        check(g, "Show Aura Radius", false)
-        check(g, "Exclude Targets", false)
-
-        local lag = tabbox(right, { "Lines", "Packets", "Lobotomy" })
-        check(lag[1], "Line-Lag Server", false)
-        slider(lag[1], "Lag Strength", 1, 100, 10)
-        check(lag[1], "Crazy Line", false)
-        slider(lag[1], "Speed (seconds)", 0, 10, 1)
-        button(lag[1], "Off Server")
-        check(lag[2], "Packet-Lag Server", false)
-        button(lag[2], "Send One Packet")
-        slider(lag[2], "Packet Size", 1, 100, 10)
-        slider(lag[2], "Sending Delay", 0, 10, 1)
-        button(lag[3], "Break Server (Lobotomy)")
-        slider(lag[3], "Length", 1, 100, 10)
-
-        g = group(left, "Toy Auras")
-        slider(g, "Aura Distance", 5, 50, 10)
-        check(g, "Toggle Toy Auras", false)
-        check(g, "Show Toy Aura Radius", false)
+    local function addLabel(box, text, size, color)
+        local l = lbl(box, text, size or 12, color or TextMid, Enum.Font.SourceSans)
+        l.TextWrapped = true
+        l.TextTruncate = Enum.TextTruncate.None
+        l.RichText = true
+        l.AutomaticSize = Enum.AutomaticSize.Y
+        l.Size = UDim2.new(1, 0, 0, 16)
+        l.LayoutOrder = nextOrder()
+        l.ZIndex = 5
+        return l
     end
 
-    ------------------------------------------------------------------ Defense (ResoHub "Invincibility")
-    do
-        local page, left, right = newPage("ProtectionsPage")
-        ProtectionsPage = page
+    local function addDivider(box, text)
+        local row = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, text and 16 or 6), LayoutOrder = nextOrder(), ZIndex = 5 }, box)
+        if text then
+            make("Frame", { BackgroundColor3 = WHITE, BackgroundTransparency = 0.85, BorderSizePixel = 0,
+                AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, 1), ZIndex = 5 }, row)
+            local t = lbl(row, text, 11, TextMid, Enum.Font.SourceSansBold, Enum.TextXAlignment.Center)
+            t.AutomaticSize = Enum.AutomaticSize.X
+            t.AnchorPoint = Vector2.new(0.5, 0.5)
+            t.Position = UDim2.new(0.5, 0, 0.5, 0)
+            t.Size = UDim2.new(0, 0, 1, 0)
+            t.BackgroundTransparency = 0
+            t.BackgroundColor3 = Color3.fromRGB(14, 14, 14)
+            t.ZIndex = 6
+            local p = Instance.new("UIPadding", t) p.PaddingLeft, p.PaddingRight = UDim.new(0, 4), UDim.new(0, 4)
+        else
+            make("Frame", { BackgroundColor3 = WHITE, BackgroundTransparency = 0.85, BorderSizePixel = 0,
+                Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, 1), ZIndex = 5 }, row)
+        end
+        return row
+    end
 
-        local g = group(left, "Antis")
-        check(g, "Anti Grab", false, function(on) flags.antiGrab = on end)
-        check(g, "[GUCCI] Anti Grab", false)
-        check(g, "Anti Blobman", false)
-        check(g, "Anti Network Ownership", false)
-        check(g, "Anti Explosion", false, function(on) flags.antiBoom = on end)
-        check(g, "Anti Burn", false, function(on) flags.antiBurn = on end)
-        check(g, "Anti Void", false, function(on) flags.antiVoid = on end)
-        for _, name in ipairs({ "Anti Kick", "[Break PCLD] Anti Kick", "Anti Sticky", "Anti Sticky-Exploit",
-            "Anti Snowball", "Anti Banana", "Anti Paint", "Anti Poison", "Anti Lag", "Auto Anti Lag", "Anti Invis",
-            "Auto Reset", "Loop TP" }) do
-            check(g, name, false)
+    local function addToggle(box, caption, default, onChange)
+        local row = make("TextButton", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 20), Text = "",
+            AutoButtonColor = false, LayoutOrder = nextOrder(), ZIndex = 5 }, box)
+        local check = make("Frame", { BackgroundColor3 = DD_BG, BackgroundTransparency = 0.1, BorderSizePixel = 0,
+            Position = UDim2.new(0, 0, 0.5, -8), Size = UDim2.new(0, 16, 0, 16), ZIndex = 6 }, row)
+        Instance.new("UICorner", check).CornerRadius = UDim.new(0, 4)
+        make("UIStroke", { Color = DD_STROKE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, check)
+        local mark = make("Frame", { BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 10, 0, 10), ZIndex = 7 }, check)
+        Instance.new("UICorner", mark).CornerRadius = UDim.new(0, 2)
+        local cap = lbl(row, caption, 12, TextHi)
+        cap.Position = UDim2.new(0, 22, 0, 0)
+        cap.Size = UDim2.new(1, -22, 1, 0)
+        cap.ZIndex = 6
+        local state = { value = default and true or false }
+        local function paint()
+            mark.Visible = state.value
+            cap.TextColor3 = state.value and TextHi or TextMid
+        end
+        function state:Set(v, silent)
+            state.value = v and true or false
+            paint()
+            if not silent and onChange then task.spawn(onChange, state.value) end
+        end
+        state.cap = cap
+        paint()
+        bind(row.Activated, function() state:Set(not state.value) end)
+        return state
+    end
+
+    local function addSlider(box, caption, min, max, default, onChange, decimals, suffix)
+        decimals = decimals or 0
+        suffix = suffix or ""
+        local row = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), LayoutOrder = nextOrder(), ZIndex = 5 }, box)
+        local cap = lbl(row, caption, 12, TextMid, Enum.Font.SourceSans)
+        cap.Size = UDim2.new(1, 0, 0, 14)
+        cap.ZIndex = 6
+        local track = make("TextButton", {
+            BackgroundColor3 = DD_BG, BackgroundTransparency = 0.1, BorderSizePixel = 0,
+            Position = UDim2.new(0, 0, 0, 16), Size = UDim2.new(1, 0, 0, 18), AutoButtonColor = false, Text = "", ZIndex = 6,
+        }, row)
+        Instance.new("UICorner", track).CornerRadius = UDim.new(0, 4)
+        make("UIStroke", { Color = DD_STROKE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, track)
+        local fill = make("Frame", { BackgroundColor3 = WHITE, BackgroundTransparency = 0.75, BorderSizePixel = 0,
+            Size = UDim2.new(0, 0, 1, 0), ZIndex = 7 }, track)
+        Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 4)
+        local valueLbl = lbl(track, "", 12, WHITE, nil, Enum.TextXAlignment.Center)
+        valueLbl.Size = UDim2.new(1, 0, 1, 0)
+        valueLbl.ZIndex = 8
+        local mult = 10 ^ decimals
+        local function fmt(v)
+            if decimals == 0 then return tostring(math.floor(v + 0.5)) end
+            return string.format("%." .. decimals .. "f", v)
+        end
+        local function show(v)
+            local rel = max > min and (v - min) / (max - min) or 0
+            fill.Size = UDim2.new(math.clamp(rel, 0, 1), 0, 1, 0)
+            valueLbl.Text = fmt(v) .. "/" .. fmt(max) .. suffix
+        end
+        show(default)
+        local dragging = false
+        local function setFromX(x)
+            local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
+            local v = math.floor((min + (max - min) * rel) * mult + 0.5) / mult
+            show(v)
+            if onChange then onChange(v) end
+        end
+        bind(track.InputBegan, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                setFromX(input.Position.X)
+            end
+        end)
+        bind(UserInputService.InputChanged, function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                setFromX(input.Position.X)
+            end
+        end)
+        bind(UserInputService.InputEnded, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = false
+            end
+        end)
+        return row
+    end
+
+    local function addButton(box, caption, onClick)
+        local btn = make("TextButton", {
+            BackgroundColor3 = DD_BG, BackgroundTransparency = 0.1, BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 0, 22), Font = Enum.Font.SourceSansBold, Text = caption,
+            TextColor3 = WHITE, TextSize = 14, AutoButtonColor = false, LayoutOrder = nextOrder(), ZIndex = 6,
+        }, box)
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+        make("UIStroke", { Color = DD_STROKE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, btn)
+        bind(btn.MouseEnter, function() btn.BackgroundColor3 = DD_HOVER end)
+        bind(btn.MouseLeave, function() btn.BackgroundColor3 = DD_BG end)
+        bind(btn.Activated, function() if onClick then onClick() end end)
+        return btn
+    end
+
+    -- two buttons side by side (ResoHub Half = "Left" / "Right")
+    local function addButtonPair(box, a, fa, b, fb)
+        local row = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = nextOrder(), ZIndex = 5 }, box)
+        local l1 = addButton(row, a, fa) l1.Size = UDim2.new(0.5, -3, 1, 0)
+        local l2 = addButton(row, b, fb) l2.Size = UDim2.new(0.5, -3, 1, 0) l2.Position = UDim2.new(0.5, 3, 0, 0)
+        return row
+    end
+
+    local function addInput(box, caption, placeholder, onDone)
+        local row = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 38), LayoutOrder = nextOrder(), ZIndex = 5 }, box)
+        local cap = lbl(row, caption, 12, TextMid, Enum.Font.SourceSans)
+        cap.Size = UDim2.new(1, 0, 0, 14)
+        cap.ZIndex = 6
+        local tb = make("TextBox", {
+            BackgroundColor3 = DD_BG, BackgroundTransparency = 0.1, BorderSizePixel = 0, ClearTextOnFocus = false,
+            Position = UDim2.new(0, 0, 0, 16), Size = UDim2.new(1, 0, 0, 22), Font = Enum.Font.SourceSans,
+            Text = "", PlaceholderText = placeholder or "", PlaceholderColor3 = TextLo, TextColor3 = WHITE,
+            TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6,
+        }, row)
+        Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 4)
+        make("UIStroke", { Color = DD_STROKE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, tb)
+        local p = Instance.new("UIPadding", tb) p.PaddingLeft = UDim.new(0, 6)
+        bind(tb.FocusLost, function() if onDone then onDone(tb.Text) end end)
+        return tb
+    end
+
+    ------------------------------------------------------------------ dropdown (ResoHub look)
+    -- caption on top, a box with the value + arrow, and a floating list (search, scroll, checkmarks)
+    local openDD = nil
+    local ITEM_H, MAX_ITEMS = 20, 8
+
+    local function closeDropdown()
+        if openDD then
+            local dd = openDD
+            openDD = nil
+            dd.popup.Visible = false
+            dd.arrow.Rotation = 0
+            if dd.follow then dd.follow:Disconnect() dd.follow = nil end
+        end
+    end
+    FP.closeDropdown = closeDropdown
+
+    bind(UserInputService.InputBegan, function(input)
+        if not openDD then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local pos = Vector2.new(input.Position.X, input.Position.Y)
+        local function inside(g)
+            local a, s = g.AbsolutePosition, g.AbsoluteSize
+            return pos.X >= a.X and pos.X <= a.X + s.X and pos.Y >= a.Y and pos.Y <= a.Y + s.Y
+        end
+        if not inside(openDD.popup) and not inside(openDD.box) then closeDropdown() end
+    end)
+
+    -- opts: { values = {}, default = value or {values}, multi = bool, allowNone = bool, onChange = fn }
+    local function addDropdown(box, caption, opts)
+        opts = opts or {}
+        local dd = { values = opts.values or {}, multi = opts.multi, selected = {}, value = nil }
+        local row = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, caption and 40 or 22), LayoutOrder = nextOrder(), ZIndex = 5 }, box)
+        if caption then
+            local cap = lbl(row, caption, 12, TextMid, Enum.Font.SourceSans)
+            cap.Size = UDim2.new(1, 0, 0, 14)
+            cap.ZIndex = 6
+        end
+        local btn = make("TextButton", {
+            BackgroundColor3 = DD_BG, BackgroundTransparency = 0.1, BorderSizePixel = 0,
+            Position = UDim2.new(0, 0, 0, caption and 18 or 0), Size = UDim2.new(1, 0, 0, 22),
+            AutoButtonColor = false, Text = "", ZIndex = 6,
+        }, row)
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+        make("UIStroke", { Color = DD_STROKE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, btn)
+        local shown = lbl(btn, "--", 12, WHITE, Enum.Font.SourceSans)
+        shown.Position = UDim2.new(0, 7, 0, 0)
+        shown.Size = UDim2.new(1, -26, 1, 0)
+        shown.ZIndex = 7
+        local arrow = lbl(btn, "▼", 7, TextMid, Enum.Font.SourceSansBold, Enum.TextXAlignment.Center)
+        arrow.AnchorPoint = Vector2.new(1, 0.5)
+        arrow.Position = UDim2.new(1, -4, 0.5, 0)
+        arrow.Size = UDim2.new(0, 14, 0, 14)
+        arrow.ZIndex = 7
+        dd.box, dd.arrow = btn, arrow
+
+        -- floating list lives on the window so it is never cut off by the page
+        local popup = make("Frame", {
+            Name = "DropdownList", BackgroundColor3 = DD_BG, BackgroundTransparency = 0.02, BorderSizePixel = 0,
+            Size = UDim2.new(0, 100, 0, 0), Visible = false, ZIndex = 60, ClipsDescendants = true,
+        }, win)
+        Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 4)
+        make("UIStroke", { Color = DD_STROKE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, popup)
+        dd.popup = popup
+        local search = make("TextBox", {
+            BackgroundColor3 = Color3.fromRGB(28, 28, 28), BorderSizePixel = 0, ClearTextOnFocus = false,
+            Position = UDim2.new(0, 3, 0, 3), Size = UDim2.new(1, -6, 0, 18), Font = Enum.Font.SourceSans,
+            Text = "", PlaceholderText = "Search...", PlaceholderColor3 = TextLo, TextColor3 = WHITE, TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 61, Visible = false,
+        }, popup)
+        Instance.new("UICorner", search).CornerRadius = UDim.new(0, 3)
+        local sp = Instance.new("UIPadding", search) sp.PaddingLeft = UDim.new(0, 5)
+        local list = make("ScrollingFrame", {
+            BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
+            CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            ScrollBarThickness = 2, ScrollBarImageColor3 = WHITE, ZIndex = 61,
+        }, popup)
+        local listLay = Instance.new("UIListLayout", list)
+        listLay.SortOrder = Enum.SortOrder.LayoutOrder
+
+        local function label(v)
+            return tostring(v)
+        end
+        local function refreshShown()
+            if dd.multi then
+                local picked = {}
+                for _, v in ipairs(dd.values) do
+                    if dd.selected[v] then table.insert(picked, label(v)) end
+                end
+                shown.Text = #picked > 0 and table.concat(picked, ", ") or "--"
+            else
+                shown.Text = dd.value ~= nil and label(dd.value) or "--"
+            end
+            shown.TextColor3 = shown.Text == "--" and TextLo or WHITE
+        end
+        local function fire()
+            if not opts.onChange then return end
+            if dd.multi then
+                local out = {}
+                for _, v in ipairs(dd.values) do
+                    if dd.selected[v] then table.insert(out, v) end
+                end
+                task.spawn(opts.onChange, out)
+            else
+                task.spawn(opts.onChange, dd.value)
+            end
         end
 
-        g = group(right, "Miscellaneous")
-        check(g, "Disable Void", false, function(on)
-            flags.noVoid = on
-            Workspace.FallenPartsDestroyHeight = on and -50000 or voidHeight
-        end)
-        check(g, "Water Walk", false)
-        check(g, "Noclip Barrier", false)
-        check(g, "Anti-Fling [Objects Noclip]", false)
+        local function rebuild()
+            for _, c in ipairs(list:GetChildren()) do
+                if c:IsA("GuiObject") then c:Destroy() end
+            end
+            local q = search.Text:lower()
+            local count = 0
+            for i, v in ipairs(dd.values) do
+                local text = label(v)
+                if q == "" or text:lower():find(q, 1, true) then
+                    count += 1
+                    local on = dd.multi and dd.selected[v] or (not dd.multi and dd.value == v)
+                    local item = make("TextButton", {
+                        BackgroundColor3 = WHITE, BackgroundTransparency = on and 0.9 or 1, BorderSizePixel = 0,
+                        Size = UDim2.new(1, 0, 0, ITEM_H), Text = "", AutoButtonColor = false, LayoutOrder = i, ZIndex = 62,
+                    }, list)
+                    local t = lbl(item, text, 12, on and WHITE or TextMid, on and Enum.Font.SourceSansBold or Enum.Font.SourceSans)
+                    t.Position = UDim2.new(0, 8, 0, 0)
+                    t.Size = UDim2.new(1, -26, 1, 0)
+                    t.ZIndex = 63
+                    if on then
+                        make("Frame", { BackgroundColor3 = WHITE, BorderSizePixel = 0, Position = UDim2.new(0, 0, 0, 3),
+                            Size = UDim2.new(0, 2, 1, -6), ZIndex = 63 }, item)
+                        local ck = lbl(item, "✓", 12, WHITE, Enum.Font.SourceSansBold, Enum.TextXAlignment.Center)
+                        ck.AnchorPoint = Vector2.new(1, 0)
+                        ck.Position = UDim2.new(1, -4, 0, 0)
+                        ck.Size = UDim2.new(0, 14, 1, 0)
+                        ck.ZIndex = 63
+                    end
+                    bind(item.MouseEnter, function() if not on then item.BackgroundTransparency = 0.95 end end)
+                    bind(item.MouseLeave, function() if not on then item.BackgroundTransparency = 1 end end)
+                    bind(item.Activated, function()
+                        if dd.multi then
+                            dd.selected[v] = not dd.selected[v] or nil
+                            refreshShown()
+                            fire()
+                            rebuild()
+                        else
+                            if dd.value == v and opts.allowNone then dd.value = nil else dd.value = v end
+                            refreshShown()
+                            fire()
+                            closeDropdown()
+                        end
+                    end)
+                end
+            end
+            if count == 0 then
+                local t = lbl(list, #dd.values == 0 and "Nothing here yet" or "No results", 12, TextLo, Enum.Font.SourceSans, Enum.TextXAlignment.Center)
+                t.Size = UDim2.new(1, 0, 0, ITEM_H)
+                t.ZIndex = 62
+                count = 1
+            end
+            return count
+        end
+        bind(search:GetPropertyChangedSignal("Text"), function() if openDD == dd then rebuild() end end)
 
-        g = group(left, "Counter-attack")
-        check(g, "Counter Attack", false)
-
-        g = group(right, "Config")
-        slider(g, "Auto Anti-Lag Sensitivity", 1, 20, 3)
-        check(g, "Auto Leave", false)
-        slider(g, "Grab & Drop Delay", 0, 10, 1)
-        slider(g, "Item Transparency", 0, 1, 0)
-
-        local hl = tabbox(right, { "Positions", "Presets" })
-        check(hl[1], "Highlight", false)
-        slider(hl[1], "Fill Transparency", 0, 1, 1)
-        slider(hl[1], "Outline Transparency", 0, 1, 0)
-        button(hl[2], "Load Preset")
-        button(hl[2], "Save Custom Preset")
-        button(hl[2], "Load Custom Preset")
-        for _, axis in ipairs({ "Offset X", "Offset Y", "Offset Z", "Rotation X", "Rotation Y", "Rotation Z" }) do
-            slider(hl[2], axis, 0, 360, 0)
+        local function place()
+            if not isShown(btn) then closeDropdown() return end
+            local s = winScale()
+            local a, size = btn.AbsolutePosition, btn.AbsoluteSize
+            -- scrolled out of the page? close it instead of floating over other things
+            local ca, cs = Content.AbsolutePosition, Content.AbsoluteSize
+            if a.Y + size.Y < ca.Y or a.Y > ca.Y + cs.Y then closeDropdown() return end
+            local w = win.AbsolutePosition
+            popup.Position = UDim2.new(0, (a.X - w.X) / s, 0, (a.Y + size.Y - w.Y) / s + 3)
+            popup.Size = UDim2.new(0, size.X / s, 0, popup.Size.Y.Offset)
         end
 
-        table.insert(extraCleanups, function()
-            if flags.noVoid then Workspace.FallenPartsDestroyHeight = voidHeight end
+        local function open()
+            if openDD == dd then closeDropdown() return end
+            closeDropdown()
+            openDD = dd
+            local searchable = #dd.values > MAX_ITEMS
+            search.Visible = searchable
+            search.Text = ""
+            local top = searchable and 24 or 0
+            list.Position = UDim2.new(0, 0, 0, top)
+            list.Size = UDim2.new(1, 0, 1, -top)
+            local count = rebuild()
+            popup.Size = UDim2.new(0, 100, 0, top + math.min(count, MAX_ITEMS) * ITEM_H + 2)
+            arrow.Rotation = 180
+            place()
+            popup.Visible = true
+            dd.follow = RunService.RenderStepped:Connect(place)
+        end
+        bind(btn.Activated, open)
+
+        function dd:SetValues(values)
+            dd.values = values or {}
+            local keep = {}
+            for _, v in ipairs(dd.values) do if dd.selected[v] then keep[v] = true end end
+            dd.selected = keep
+            if not dd.multi and dd.value ~= nil and not table.find(dd.values, dd.value) then dd.value = nil end
+            refreshShown()
+            if openDD == dd then rebuild() end
+        end
+        function dd:SetValue(v)
+            if dd.multi then
+                dd.selected = {}
+                for _, x in ipairs(type(v) == "table" and v or {}) do dd.selected[x] = true end
+            else
+                dd.value = v
+            end
+            refreshShown()
+            fire()
+        end
+        function dd:Get()
+            if not dd.multi then return dd.value end
+            local out = {}
+            for _, v in ipairs(dd.values) do if dd.selected[v] then table.insert(out, v) end end
+            return out
+        end
+
+        -- default
+        if dd.multi then
+            for _, v in ipairs(type(opts.default) == "table" and opts.default or {}) do dd.selected[v] = true end
+        elseif opts.default ~= nil then
+            dd.value = type(opts.default) == "number" and dd.values[opts.default] or opts.default
+        elseif not opts.allowNone then
+            dd.value = dd.values[1]
+        end
+        refreshShown()
+        return dd
+    end
+
+    -- player dropdown that keeps itself up to date (ResoHub CreatePlayerDropdown)
+    local function addPlayerDropdown(box, caption, multi, onChange)
+        local dd
+        local function names()
+            local out = {}
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= localPlayer then table.insert(out, p.Name) end
+            end
+            table.sort(out, function(a, b) return a:lower() < b:lower() end)
+            return out
+        end
+        dd = addDropdown(box, caption, { values = names(), multi = multi, allowNone = true, onChange = onChange })
+        local function refresh() task.defer(function() dd:SetValues(names()) end) end
+        bind(Players.PlayerAdded, refresh)
+        bind(Players.PlayerRemoving, refresh)
+        function dd:Players()
+            local out = {}
+            local picked = dd:Get()
+            if type(picked) ~= "table" then picked = { picked } end
+            for _, n in ipairs(picked) do
+                local p = Players:FindFirstChild(n)
+                if p then table.insert(out, p) end
+            end
+            return out
+        end
+        return dd
+    end
+
+    FP.ui = {
+        newPage = newPage, groupbox = groupbox, tabbox = tabbox, addLabel = addLabel, addDivider = addDivider,
+        addToggle = addToggle, addSlider = addSlider, addButton = addButton, addButtonPair = addButtonPair,
+        addInput = addInput, addDropdown = addDropdown, addPlayerDropdown = addPlayerDropdown,
+    }
+
+    local function stub(name) return function(on) if on ~= false then notAvailable(name) end end end
+
+    -- ==================== HOME
+    do
+        local page, left, right = newPage("HomePage")
+        FP.Home = page
+
+        -- 4 stat boxes on top: Players, Ping, FPS, Playtime
+        local statsRow = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 50), LayoutOrder = 1, ZIndex = 3 }, page)
+        local statsLay = Instance.new("UIListLayout", statsRow)
+        statsLay.FillDirection = Enum.FillDirection.Horizontal
+        statsLay.Padding = UDim.new(0, 6)
+        local function statBox(caption, accent)
+            local b = make("Frame", { BackgroundColor3 = BLACK, BackgroundTransparency = 0.6, BorderSizePixel = 0,
+                Size = UDim2.new(0.25, -5, 1, 0), ZIndex = 4 }, statsRow)
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+            make("Frame", { BackgroundColor3 = accent, BorderSizePixel = 0, Size = UDim2.new(0, 3, 1, 0), ZIndex = 5 }, b)
+            local cap = lbl(b, caption, 12, TextMid)
+            cap.Position = UDim2.new(0, 10, 0, 4)
+            cap.Size = UDim2.new(1, -14, 0, 16)
+            cap.ZIndex = 5
+            local v = lbl(b, "...", 18, WHITE)
+            v.Position = UDim2.new(0, 10, 0, 20)
+            v.Size = UDim2.new(1, -14, 0, 24)
+            v.ZIndex = 5
+            return v
+        end
+        local playersV = statBox("Players", GREEN)
+        local pingV = statBox("Ping", YELLOW)
+        local fpsV = statBox("FPS", YELLOW)
+        local timeV = statBox("Playtime", BLUE)
+
+        -- Welcome Back
+        local welcome = groupbox(left, "Welcome Back")
+        local avatar = make("ImageLabel", {
+            BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 76), ScaleType = Enum.ScaleType.Fit,
+            Image = string.format("rbxthumb://type=AvatarBust&id=%d&w=180&h=180", localPlayer.UserId),
+            LayoutOrder = nextOrder(), ZIndex = 5,
+        }, welcome)
+        task.spawn(function()
+            local ok, content = pcall(function()
+                return Players:GetUserThumbnailAsync(localPlayer.UserId, Enum.ThumbnailType.AvatarBust, Enum.ThumbnailSize.Size180x180)
+            end)
+            if ok and type(content) == "string" and content ~= "" and avatar.Parent then avatar.Image = content end
         end)
-    end
+        addDivider(welcome)
+        local hour = tonumber(os.date("%H")) or 12
+        local part = (hour >= 5 and hour < 12) and "morning" or (hour >= 12 and hour < 17) and "afternoon"
+            or (hour >= 17 and hour < 21) and "evening" or "night"
+        addLabel(welcome, "<b>Fling Things and People Panel</b>", 16, WHITE)
+        addLabel(welcome, ("Good %s, <b>%s</b>."):format(part, localPlayer.DisplayName))
+        local rankLbl = addLabel(welcome, "Rank: none")
+        addDivider(welcome, "Quick Access")
+        addButtonPair(welcome, "Defense", function() if FP.goTab then FP.goTab("protect") end end,
+            "Player", function() if FP.goTab then FP.goTab("player") end end)
 
-    ------------------------------------------------------------------ Target + Blobman (layout)
-    do
-        local page, left, right = newPage("TargetPage")
-        TargetPage = page
-
-        local g = group(left, "Target")
-        drop(g, "Target", playerNames)
-        g = group(left, "Apply")
-        check(g, "Loop Apply", false)
-        button(g, "Apply")
-        g = group(left, "Pencil Kill")
-        check(g, "Pencil Ragdoll Kill", false)
-
-        g = group(right, "Method Settings")
-        check(g, "Loop Ragdoll", false)
-        check(g, "Remove Anti-Kick", false)
-        slider(g, "Kick Safety", 0, 10, 1)
-        button(g, "TP To Void Platform")
-        check(g, "Break Player? [Inf Ragdoll]", false)
-        check(g, "Pause Your Gucci", false)
-        button(g, "Fix Gucci Remover")
-
-        g = group(left, "Blobman Target")
-        drop(g, "Target", playerNames)
-        g = group(left, "Blobman Follow")
-        button(g, "Jump")
-        check(g, "Loop Jumping", false)
-        slider(g, "Walk Speed", 16, 200, 16)
-        slider(g, "Jump Power", 50, 200, 50)
-        slider(g, "Hip Height", 0, 50, 2)
-
-        g = group(right, "Blobman Settings")
-        check(g, "Auto Sit Blobman", false)
-        check(g, "Freeze Blobman", false)
-        g = group(right, "Blobman Method Settings")
-        check(g, "Remove Anti-Kick [Sticky]", false)
-        check(g, "Net Owner Spam", false)
-        slider(g, "X Offset", 0, 50, 0)
-        slider(g, "Y Offset", 0, 50, 0)
-        slider(g, "Z Offset", 0, 50, 0)
-    end
-
-    ------------------------------------------------------------------ Toys (layout)
-    do
-        local page, left, right = newPage("ToysPage")
-        ToysPage = page
-
-        local g = group(right, "Barrier")
-        check(g, "Disable House Barrier", false)
-        g = group(left, "Toys Aura")
-        drop(g, "Shape", { "Circle", "Sphere", "Wings" })
-        check(g, "Limit Toys", false)
-        slider(g, "Toys Limit", 1, 100, 10)
-        check(g, "Only Your Inventory", false)
-        button(g, "Grab All Toys")
-        button(g, "Release Toys")
-        button(g, "Set Custom Position")
-        g = group(right, "Explosions")
-        slider(g, "How much to fire at once?", 1, 20, 1)
-        check(g, "Auto Explode Target", false)
-        g = group(left, "Anchor System")
-        button(g, "Release All")
-        g = group(left, "Object Groups")
-        drop(g, "Group", { "Group 1" })
-        button(g, "Create Group")
-        check(g, "Noclip Toys", false)
-        check(g, "Highlight Group", false)
-        button(g, "Delete Group")
-        g = group(right, "Experimental")
-        check(g, "Affects you", false)
-        check(g, "Highlight Broken Parts", false)
-        button(g, "Break Spawn")
-        button(g, "Destroy Train")
-        button(g, "Make Tsunami")
-        g = group(left, "Toys Misc")
-        check(g, "Break all Holdables", false)
-        button(g, "Destroy All Toys")
-    end
-
-    ------------------------------------------------------------------ the working features
-    bind(RunService.Stepped, function()
-        if flags.noclip then
-            local character = localPlayer.Character
-            if character then
-                for _, part in ipairs(character:GetDescendants()) do
-                    if part:IsA("BasePart") then part.CanCollide = false end
+        -- Streamer Mode
+        local streamer = groupbox(left, "Streamer Mode")
+        local streamerOn, scope, nick = false, "only You", "redacted"
+        local saved = {}
+        local function applyStreamer()
+            for _, p in ipairs(Players:GetPlayers()) do
+                local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+                if h then
+                    local hit = streamerOn and (scope == "Everyone" or p == localPlayer)
+                    if hit then
+                        if saved[h] == nil then saved[h] = h.DisplayName end
+                        h.DisplayName = nick
+                    elseif saved[h] ~= nil then
+                        h.DisplayName = saved[h]
+                        saved[h] = nil
+                    end
                 end
             end
         end
-    end)
-    bind(UserInputService.JumpRequest, function()
-        local _, _, hum = parts()
-        if flags.infjump and hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-    end)
-    bind(localPlayer.CharacterAdded, function(character)
-        if flags.spawn then
-            character:WaitForChild("HumanoidRootPart", 5)
-            task.wait(0.2)
-            goToLocation()
-        end
-    end)
-    bind(Workspace.ChildAdded, function(child)
-        local _, root = parts()
-        if flags.antiBoom and root and child.Name == "Part" and child:IsA("BasePart")
-            and (child.Position - root.Position).Magnitude <= 20 then
-            root.Anchored = true
-            task.wait(0.05)
-            root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-            root.Anchored = false
-        end
-    end)
+        local st
+        st = addToggle(streamer, "Disabled", false, function(on)
+            streamerOn = on
+            applyStreamer()
+        end)
+        addDropdown(streamer, "Affects", { values = { "only You", "Everyone" }, default = 1, onChange = function(v) scope = v applyStreamer() end })
+        addInput(streamer, "Nickname", "redacted", function(t) nick = t ~= "" and t or "redacted" applyStreamer() end)
+        task.spawn(function()
+            while page.Parent do
+                if st then st.cap.Text = streamerOn and "Enabled" or "Disabled" end
+                if streamerOn then applyStreamer() end
+                task.wait(1)
+            end
+        end)
 
-    local fireHome -- where the map's extinguish part normally sits
-    bind(RunService.Heartbeat, function(dt)
-        local _, root, hum = parts()
-        if not root or not hum then return end
-        if flags.walk then hum.WalkSpeed = values.walk end
-        if flags.jump then hum.UseJumpPower = true hum.JumpPower = values.jump end
-        if flags.spin then root.CFrame = root.CFrame * CFrame.Angles(0, math.rad(values.spin) * dt * 10, 0) end
-        if flags.fly then
-            local camera = Workspace.CurrentCamera
-            local move = hum.MoveDirection
-            local velocity = Vector3.new(0, 0, 0)
-            if camera and move.Magnitude > 0 then
-                local look = camera.CFrame.LookVector
-                local forward = move:Dot(Vector3.new(look.X, 0, look.Z))
-                velocity = (move + Vector3.new(0, look.Y * math.sign(forward), 0)) * (values.fly * 50)
-            end
-            root.AssemblyLinearVelocity = velocity
-        end
-        if flags.loopPlace then goToLocation() end
-        if flags.loopPlayer then
-            local p = target and Players:FindFirstChild(target)
-            local other = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-            if other then root.CFrame = other.CFrame * CFrame.new(0, 0, 3) end
-        end
-        if flags.antiGrab then
-            local held = localPlayer:FindFirstChild("IsHeld")
-            if held and held.Value then
-                local struggle = remote("CharacterEvents", "Struggle")
-                local ragdoll = remote("CharacterEvents", "RagdollRemote")
-                if struggle then struggle:FireServer() end
-                if ragdoll then ragdoll:FireServer(root, 0) end
-                root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-            end
-        end
-        if flags.antiVoid and (root.Position.Y <= -90 or root.Position.Y >= 10000) then
-            root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-            root.CFrame = CFrame.new(0, 15, 0)
-        end
-        local map = Workspace:FindFirstChild("Map")
-        local hole = map and map:FindFirstChild("Hole")
-        local pool = hole and hole:FindFirstChild("PoisonSmallHole")
-        local water = pool and pool:FindFirstChild("ExtinguishPart")
-        if water then
-            if flags.antiBurn and root:FindFirstChild("FireParticleEmitter") then
-                fireHome = fireHome or water.CFrame
-                water.CFrame = root.CFrame
-            elseif fireHome then
-                water.CFrame = fireHome
-                fireHome = nil
-            end
-        end
-    end)
-    table.insert(extraCleanups, function() table.clear(flags) end)
-end)
+        -- Changelog
+        local changelog = groupbox(left, "Changelog")
+        addLabel(changelog, [[<b>Panel update</b>
+• Player, Combat, Target, Blobman and Toys are their own tabs now (no more Misc tab)
+• Invincibility moved into the Defense tab
+• New dropdowns (same as ResoHub): search, scroll and checkmarks
+• Home has 4 stat boxes again + Overview and Server boxes]])
 
-if not okTabs then
-    warn("KCore FTAP tabs error:", errTabs)
-    local function failed()
-        local page = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), Visible = false, ZIndex = 3 }, Content)
-        local text = lbl(page, "Failed to load: " .. tostring(errTabs):sub(1, 180), 14, Red)
-        text.Position = UDim2.new(0, 10, 0, 10)
-        text.Size = UDim2.new(1, -20, 0, 80)
-        text.TextWrapped = true
-        return page
+        -- Overview (Session / License / Usage)
+        local ov = tabbox(right, "Overview", { "Session", "License", "Usage" })
+        local gameCard = make("Frame", { BackgroundColor3 = BLACK, BackgroundTransparency = 0.5, BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 0, 44), LayoutOrder = nextOrder(), ZIndex = 5 }, ov.Session)
+        Instance.new("UICorner", gameCard).CornerRadius = UDim.new(0, 4)
+        local gameIcon = make("ImageLabel", { BackgroundTransparency = 1, Position = UDim2.new(0, 4, 0, 4),
+            Size = UDim2.new(0, 36, 0, 36), Image = "rbxthumb://type=GameIcon&id=" .. tostring(game.GameId) .. "&w=150&h=150", ZIndex = 6 }, gameCard)
+        Instance.new("UICorner", gameIcon).CornerRadius = UDim.new(0, 4)
+        local gameName = lbl(gameCard, game.Name, 13, WHITE)
+        gameName.Position = UDim2.new(0, 46, 0, 4)
+        gameName.Size = UDim2.new(1, -50, 0, 18)
+        gameName.ZIndex = 6
+        local placeLbl = lbl(gameCard, "Place ID: " .. game.PlaceId, 11, TextMid, Enum.Font.SourceSans)
+        placeLbl.Position = UDim2.new(0, 46, 0, 22)
+        placeLbl.Size = UDim2.new(1, -50, 0, 16)
+        placeLbl.ZIndex = 6
+        task.spawn(function()
+            local ok, info = pcall(function() return MarketplaceService:GetProductInfo(game.PlaceId) end)
+            if ok and info and info.Name then gameName.Text = info.Name end
+        end)
+        local localTime = addLabel(ov.Session, "Local time: 00:00")
+        local sessionTime = addLabel(ov.Session, "Session time: 0m 0s")
+        local serverPlayers = addLabel(ov.Session, "Server players: 0/0")
+        local serverAge = addLabel(ov.Session, "Server playtime: 0m")
+
+        addLabel(ov.License, ("Licensed to: <b>%s</b>"):format(localPlayer.DisplayName))
+        addLabel(ov.License, ("User ID: <b>%d</b>"):format(localPlayer.UserId))
+        local licenseRank = addLabel(ov.License, "Rank: <b>none</b>")
+        addLabel(ov.License, "Status: <b>Active</b>")
+        addLabel(ov.License, "Script: <b>Fling Panel</b>")
+
+        addLabel(ov.Usage, ("Started at: <b>%s</b>"):format(os.date("%H:%M")))
+        local hopsLbl = addLabel(ov.Usage, "Server hops: <b>0</b>")
+        addLabel(ov.Usage, "Interface: <b>Fling Panel (ResoHub layout)</b>")
+
+        -- Server (Actions / Server-hop)
+        local sv = tabbox(right, "Server", { "Actions", "Server-hop" })
+        local TeleportService = game:GetService("TeleportService")
+        local HttpService = game:GetService("HttpService")
+        local minPlayers, maxPlayers, hops = 1, 50, 0
+        local function rejoin()
+            pcall(function()
+                if #Players:GetPlayers() <= 1 then
+                    TeleportService:Teleport(game.PlaceId, localPlayer)
+                else
+                    TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, localPlayer)
+                end
+            end)
+        end
+        local function serverHop()
+            showToast("Server-hop", "Looking for a server...", "info", 2)
+            task.spawn(function()
+                local ok, body = pcall(function()
+                    return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100")
+                end)
+                local data = ok and select(2, pcall(function() return HttpService:JSONDecode(body) end))
+                local pick
+                if type(data) == "table" and type(data.data) == "table" then
+                    for _, s in ipairs(data.data) do
+                        if s.id ~= game.JobId and s.playing and s.playing >= minPlayers and s.playing <= maxPlayers and s.playing < (s.maxPlayers or 0) then
+                            pick = s.id
+                            break
+                        end
+                    end
+                end
+                if pick then
+                    hops += 1
+                    hopsLbl.Text = "Server hops: <b>" .. hops .. "</b>"
+                    pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, pick, localPlayer) end)
+                else
+                    showToast("Server-hop", "No other server found", "error")
+                end
+            end)
+        end
+        addButton(sv.Actions, "Rejoin", rejoin)
+        addButton(sv.Actions, "Server-hop", serverHop)
+        local autoRejoin = false
+        addToggle(sv.Actions, "Auto Rejoin", false, function(on) autoRejoin = on end)
+        pcall(function()
+            bind(game:GetService("GuiService").ErrorMessageChanged, function()
+                if autoRejoin then task.wait(1) rejoin() end
+            end)
+        end)
+        addSlider(sv["Server-hop"], "Minimum Players", 1, 50, 1, function(v) minPlayers = v end)
+        addSlider(sv["Server-hop"], "Maximum Players", 1, 50, 50, function(v) maxPlayers = v end)
+        addButton(sv["Server-hop"], "Server-hop now", serverHop)
+
+        local function update()
+            local count, max = #Players:GetPlayers(), Players.MaxPlayers
+            local frac = max > 0 and count / max or 0
+            playersV.Text = count .. "/" .. max
+            playersV.TextColor3 = frac >= 0.9 and RED or (frac >= 0.6 and YELLOW or GREEN)
+            local ping = getPing()
+            pingV.Text = ping and (ping .. " ms") or "-"
+            pingV.TextColor3 = not ping and WHITE or (ping < 100 and GREEN or (ping < 200 and YELLOW or RED))
+            fpsV.Text = tostring(fps)
+            fpsV.TextColor3 = fps >= 50 and GREEN or (fps >= 30 and YELLOW or RED)
+            timeV.Text = formatTime(os.time() - sessionStart)
+            local level = myLevel()
+            local rankName = level > 0 and RANKS[level] or "none"
+            rankLbl.Text = "Rank: <b>" .. rankName .. "</b>"
+            licenseRank.Text = "Rank: <b>" .. rankName .. "</b>"
+            localTime.Text = "Local time: " .. os.date("%H:%M")
+            local secs = os.time() - sessionStart
+            sessionTime.Text = ("Session time: %dm %ds"):format(math.floor(secs / 60), secs % 60)
+            serverPlayers.Text = "Server players: " .. count .. "/" .. max
+            serverAge.Text = "Server playtime: " .. formatTime(Workspace.DistributedGameTime)
+        end
+        task.spawn(function()
+            while page.Parent do
+                if page.Visible then pcall(update) end
+                task.wait(0.5)
+            end
+        end)
+        pcall(update)
     end
-    MiscPage = MiscPage or failed()
-    CombatPage = CombatPage or failed()
-    ProtectionsPage = ProtectionsPage or failed()
-    TargetPage = TargetPage or failed()
-    ToysPage = ToysPage or failed()
+
+    -- ==================== DEFENSE (ResoHub Invincibility)
+    do
+        local page, left, right = newPage("ProtectionsPage")
+        FP.Defense = page
+
+        local antis = groupbox(left, "Antis")
+        local real = { -- toggles that use this panel's working protections
+            ["Anti Void"] = "antivoid", ["Anti Banana"] = "antibanana", ["Anti Lag"] = "antilagserver",
+        }
+        for _, name in ipairs({ "Anti Grab", "[GUCCI] Anti Grab", "Anti Blobman", "Anti Network Ownership", "Anti Explosion",
+            "Anti Burn", "Anti Void", "Anti Kick", "[Break PCLD] Anti Kick", "Anti Sticky", "Anti Sticky-Exploit",
+            "Anti Snowball", "Anti Banana", "Anti Paint", "Anti Poison", "Anti Lag" }) do
+            local key = real[name]
+            addToggle(antis, name, false, function(on)
+                if key and Shared.setProtection then pcall(Shared.setProtection, key, on)
+                elseif on then notAvailable(name) end
+            end)
+        end
+        addDropdown(antis, "Anti Lag Mode", { values = { "Default", "New" }, default = 1 })
+        addToggle(antis, "Auto Anti Lag", false, stub("Auto Anti Lag"))
+        addToggle(antis, "Anti Invis", false, stub("Anti Invis"))
+        addToggle(antis, "Auto Reset", false, stub("Auto Reset"))
+        addToggle(antis, "Loop TP", false, stub("Loop TP"))
+
+        local counter = groupbox(left, "Counter-attack")
+        addDropdown(counter, "Consequences", { values = { "Grab", "Kill", "Void", "Delete Limbs", "Fling", "Teleport to Spawn", "Anchor" }, default = "Kill" })
+        addToggle(counter, "Counter Attack", false, stub("Counter Attack"))
+
+        local misc = groupbox(right, "Miscellaneous")
+        addToggle(misc, "Disable Void", true, function(on)
+            pcall(function() Workspace.FallenPartsDestroyHeight = on and -50000 or -500 end)
+        end)
+        pcall(function() Workspace.FallenPartsDestroyHeight = -50000 end)
+        addToggle(misc, "Water Walk", false, stub("Water Walk"))
+        addToggle(misc, "Noclip Barrier", false, stub("Noclip Barrier"))
+        addToggle(misc, "Anti-Fling [Objects Noclip]", false, function(on)
+            if Shared.setProtection then pcall(Shared.setProtection, "antifling", on) end
+        end)
+        addLabel(misc, "Last person who grabbed you: nobody")
+
+        local config = groupbox(right, "Config")
+        addSlider(config, "Auto Anti-Lag Sensitivity", 1, 20, 3, nil, 0, " FPS")
+        addDivider(config, "Auto Reset")
+        addToggle(config, "Auto Leave", true, function() end)
+        addDivider(config, "Anti-Grabs")
+        addDropdown(config, "Anti-Grab Type", { values = { "Normal", "No Ragdoll", "Anti-Kill", "Escapes Anything, but buggy" }, default = 1 })
+        addDropdown(config, "GUCCI Type", { values = { "Blobman", "Tractor [Invisible]", "Train [Invisible]", "Sleigh [Invisible]" }, default = 1 })
+        addDivider(config, "Anti Net-Owner")
+        addSlider(config, "Grab & Drop Delay", 0, 0.3, 0.05, nil, 2, " sec")
+        addSlider(config, "Item Transparency", 0, 1, 0.5, nil, 2)
+
+        local hl = tabbox(right, "Highlight", { "Positions", "Presets" })
+        addDropdown(hl.Positions, "Toy", { values = { "Shuriken", "Katana", "Kunai", "Cleaver", "Rusty Fork", "Pencil", "Pickaxe", "Any Sticky" }, default = "Shuriken" })
+        addSlider(hl.Positions, "Offset X", -2, 2, 0, nil, 1)
+        addSlider(hl.Positions, "Offset Y", -2, 2, -0.3, nil, 1)
+        addSlider(hl.Positions, "Offset Z", -2, 2, 0, nil, 1)
+        addSlider(hl.Positions, "Rotation X", 0, 360, 90, nil, 0, " deg")
+        addSlider(hl.Positions, "Rotation Y", 0, 360, 0, nil, 0, " deg")
+        addSlider(hl.Positions, "Rotation Z", 0, 360, 0, nil, 0, " deg")
+        addDivider(hl.Positions)
+        addToggle(hl.Positions, "Highlight", false, function() end)
+        addSlider(hl.Positions, "Fill Transparency", 0, 1, 0.5, nil, 2)
+        addSlider(hl.Positions, "Outline Transparency", 0, 1, 0, nil, 2)
+        addSlider(hl.Positions, "Shuriken Transparency", 0, 1, 0, nil, 2)
+        addDropdown(hl.Presets, "Preset", { values = { "Pickaxe on Back", "Head Katana", "Belt Kunai" }, allowNone = true })
+        addButton(hl.Presets, "Load Preset", function() notAvailable("Highlight presets") end)
+        addInput(hl.Presets, "Custom Preset Name", "my preset")
+        addButton(hl.Presets, "Save Custom Preset", function() notAvailable("Highlight presets") end)
+        addButton(hl.Presets, "Load Custom Preset", function() notAvailable("Highlight presets") end)
+
+        -- this panel's own protections (they work in any game), kept so nothing is lost
+        local extra = groupbox(left, "Panel Protections")
+        for _, item in ipairs({
+            { "Anti Collision", "anticollision" }, { "Anti Sit", "antisit" }, { "Anti Crash", "anticrash" },
+            { "Anti Scripters", "antiscripters" }, { "Anti Doors", "antidoors" }, { "Anti Skybox", "antiskybox" },
+            { "Anti Ragdoll", "antiragdoll" }, { "Anti Blind", "antiblind" }, { "Anti Void TP", "antivoidtp" },
+        }) do
+            local t = addToggle(extra, item[1], Shared.protections and Shared.protections.states[item[2]] or false, function(on)
+                if Shared.setProtection then pcall(Shared.setProtection, item[2], on) end
+            end)
+            -- stay in sync when a chat command turns it on/off
+            task.spawn(function()
+                while page.Parent do
+                    local now = Shared.protections and Shared.protections.states[item[2]] == true
+                    if now ~= t.value then t:Set(now, true) end
+                    task.wait(1)
+                end
+            end)
+        end
+    end
+
+    -- ==================== PLAYER
+    do
+        local page, left, right = newPage("PlayerPage")
+        FP.Player = page
+        local speed, jump, flySpeed, spinSpeed = 16, 50, 1, 15
+        local speedOn, jumpOn = false, false
+
+        local values = groupbox(left, "Values")
+        addSlider(values, "Walk Speed", 5, 1000, 16, function(v) speed = v end)
+        addSlider(values, "Jump Power", 24, 1000, 50, function(v) jump = v end)
+        addSlider(values, "Flight Speed", 1, 20, 1, function(v) flySpeed = v end)
+        addSlider(values, "Spin Speed", 5, 1000, 15, function(v) spinSpeed = v end)
+
+        local char = groupbox(left, "Character")
+        local flyConn
+        addToggle(char, "Flight", false, function(on)
+            if flyConn then flyConn:Disconnect() flyConn = nil end
+            if on then
+                flyConn = RunService.RenderStepped:Connect(function()
+                    local h, r, cam = hum(), root(), Workspace.CurrentCamera
+                    if h and r and cam then
+                        local move = h.MoveDirection
+                        local up = UserInputService:IsKeyDown(Enum.KeyCode.Space) and 1 or (UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) and -1 or 0)
+                        if move.Magnitude > 0 then
+                            r.CFrame = r.CFrame + cam.CFrame.LookVector * (move.Magnitude * flySpeed * 2)
+                        end
+                        if up ~= 0 then r.CFrame = r.CFrame + Vector3.new(0, up * flySpeed * 2, 0) end
+                        r.AssemblyLinearVelocity = Vector3.zero
+                    end
+                end)
+                table.insert(conns, flyConn)
+            end
+        end)
+        addToggle(char, "Walkspeed", false, function(on)
+            speedOn = on
+            local h = hum()
+            if h and not on then h.WalkSpeed = 16 end
+        end)
+        addToggle(char, "Jump Power", false, function(on)
+            jumpOn = on
+            local h = hum()
+            if h and not on then h.UseJumpPower = true h.JumpPower = 50 end
+        end)
+        local spinOn = false
+        addToggle(char, "Character Spin", false, function(on) spinOn = on end)
+        bind(RunService.Heartbeat, function(dt)
+            local h, r = hum(), root()
+            if h then
+                if speedOn then h.WalkSpeed = speed end
+                if jumpOn then h.UseJumpPower = true h.JumpPower = jump end
+            end
+            if spinOn and r then r.CFrame = r.CFrame * CFrame.Angles(0, math.rad(spinSpeed) * dt * 10, 0) end
+        end)
+        addDivider(char)
+        local noclip = false
+        addToggle(char, "Noclip", false, function(on) noclip = on end)
+        bind(RunService.Stepped, function()
+            if not noclip or not localPlayer.Character then return end
+            for _, p in ipairs(localPlayer.Character:GetDescendants()) do
+                if p:IsA("BasePart") then p.CanCollide = false end
+            end
+        end)
+        local infJump = false
+        addToggle(char, "Inf Jump", false, function(on) infJump = on end)
+        bind(UserInputService.JumpRequest, function()
+            local h = hum()
+            if infJump and h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+        end)
+        addDivider(char)
+        addToggle(char, "Position Desync", false, stub("Position Desync"))
+
+        -- Teleporting: the game's waypoints (same list ResoHub uses) + spawn
+        local tp = groupbox(right, "Teleporting")
+        local spots = {}
+        local function readSpots()
+            local names = {}
+            table.clear(spots)
+            local wp = Workspace:FindFirstChild("Waypoints")
+            if wp then
+                for _, c in ipairs(wp:GetChildren()) do
+                    if c.Name ~= "CharacterWaypoint" and (c:IsA("BasePart") or c:IsA("Model")) then
+                        if not spots[c.Name] then table.insert(names, c.Name) end
+                        spots[c.Name] = c
+                    end
+                end
+            end
+            local spawn = Workspace:FindFirstChild("SpawnLocation") or Workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+            if spawn then spots["Spawn"] = spawn table.insert(names, "Spawn") end
+            table.sort(names)
+            return names
+        end
+        local function spotCF(name)
+            local s = spots[name]
+            if not s or not s.Parent then return nil end
+            return s:IsA("Model") and s:GetPivot() or s.CFrame
+        end
+        local locDD = addDropdown(tp, "Location", { values = readSpots() })
+        addButton(tp, "Teleport", function()
+            local cf, r = spotCF(locDD:Get()), root()
+            if cf and r then r.CFrame = cf + Vector3.new(0, 5, 0) else showToast("Teleporting", "Pick a location first", "error") end
+        end)
+        local spawnHere = false
+        addToggle(tp, "Make Spawn Location", false, function(on) spawnHere = on end)
+        bind(localPlayer.CharacterAdded, function(c)
+            if not spawnHere then return end
+            local r = c:WaitForChild("HumanoidRootPart", 5)
+            local cf = spotCF(locDD:Get())
+            if r and cf then task.wait(0.2) r.CFrame = cf + Vector3.new(0, 5, 0) end
+        end)
+        local loopLoc = false
+        addToggle(tp, "Loop TP to Location", false, function(on)
+            loopLoc = on
+            task.spawn(function()
+                while loopLoc and page.Parent do
+                    local cf, r = spotCF(locDD:Get()), root()
+                    if cf and r then r.CFrame = cf + Vector3.new(0, 5, 0) end
+                    task.wait()
+                end
+            end)
+        end)
+        task.delay(5, function() locDD:SetValues(readSpots()) end)
+
+        local pl = groupbox(right, "Players")
+        local target = addPlayerDropdown(pl, "Player", false)
+        addToggle(pl, "Spectate Player", false, function(on)
+            local p = target:Players()[1]
+            if on and p then startViewing(p) elseif not on then stopViewing() end
+        end)
+        local loopP = false
+        addToggle(pl, "Loop TP to Player", false, function(on)
+            loopP = on
+            task.spawn(function()
+                while loopP and page.Parent do
+                    local p = target:Players()[1]
+                    local r = root()
+                    local tr = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+                    if r and tr then r.CFrame = tr.CFrame * CFrame.new(0, 0, 2) end
+                    task.wait()
+                end
+            end)
+        end)
+
+        local look = groupbox(right, "Look Event Figures")
+        addDropdown(look, "Figure", { values = { "Sideways", "Upside Down" }, default = 1 })
+        addToggle(look, "Enabled", false, stub("Look Event Figures"))
+        addToggle(look, "Show Locally", true, function() end)
+
+        local anim = groupbox(right, "Animations")
+        local ANIMS = {
+            Struggle = "rbxassetid://7047322890", Faint = "rbxassetid://181526230",
+            Levitate = "rbxassetid://313762630", Spinner = "rbxassetid://188632011",
+            Crouch = "rbxassetid://182724289", Scared = "rbxassetid://180612465",
+        }
+        local animNames = {}
+        for n in pairs(ANIMS) do table.insert(animNames, n) end
+        table.sort(animNames)
+        local track, animSpeed = nil, 1
+        local animDD = addDropdown(anim, "Animation to Play", { values = animNames, default = 1 })
+        addSlider(anim, "Animation Speed", 0, 100, 1, function(v)
+            animSpeed = v
+            if track then track:AdjustSpeed(v) end
+        end)
+        addToggle(anim, "Toggle Animation", false, function(on)
+            if track then track:Stop() track = nil end
+            if not on then return end
+            local h = hum()
+            local id = ANIMS[animDD:Get()]
+            if not h or not id then return end
+            local ok, t = pcall(function()
+                local a = Instance.new("Animation")
+                a.AnimationId = id
+                local animator = h:FindFirstChildOfClass("Animator") or h
+                return animator:LoadAnimation(a)
+            end)
+            if ok and t then
+                track = t
+                track.Looped = true
+                track:Play()
+                track:AdjustSpeed(animSpeed)
+            else
+                showToast("Animations", "Could not load that animation", "error")
+            end
+        end)
+    end
+
+    -- ==================== COMBAT
+    do
+        local page, left, right = newPage("CombatPage")
+        FP.Combat = page
+
+        local grabs = groupbox(left, "Grabs")
+        addDropdown(grabs, "Grabs", { multi = true, values = { "Invisible", "Kill", "Void", "Kick", "Spin", "Fling",
+            "Teleport to Spawn", "Unstick", "Ragdoll", "Massless", "Infinite", "Noclip" } })
+        addToggle(grabs, "Toggle Grabs", false, stub("Grabs"))
+        addDivider(grabs)
+        addDropdown(grabs, "Unstick Grab", { values = { "All Toys Near", "Only Sticked" }, default = 1 })
+
+        local auras = groupbox(left, "Auras")
+        addDropdown(auras, "Auras", { multi = true, values = { "Kill", "Void", "Kick [Slow]", "Magnetic", "Fling", "Sky",
+            "Delete Limbs", "Teleport to Spawn", "Grab", "Anchor", "Unstick", "Ragdoll", "Banana Ragdoll",
+            "Blob-Grab", "Blob-Kill", "Blob-Kick" } })
+        addSlider(auras, "Aura Distance", 5, 31, 25, nil, 0, " studs")
+        addSlider(auras, "Magnetic Speed", 5, 150, 40, nil, 0, " studs/s")
+        addToggle(auras, "Toggle Auras", false, stub("Auras"))
+        addToggle(auras, "Show Aura Radius", false, function() end)
+        addToggle(auras, "Exclude Targets", true, function() end)
+        addDivider(auras, "Delete Limb Settings")
+        addDropdown(auras, "Limbs to delete", { values = { "Legs", "Arms", "All" }, default = 3 })
+
+        local toyAuras = groupbox(left, "Toy Auras")
+        addDropdown(toyAuras, "Auras", { multi = true, values = { "Destroy", "Fling", "Teleport to Spawn", "Bounce", "Anchor" } })
+        addSlider(toyAuras, "Aura Distance", 5, 31, 20, nil, 0)
+        addToggle(toyAuras, "Toggle Toy Auras", false, stub("Toy Auras"))
+        addToggle(toyAuras, "Show Toy Aura Radius", false, function() end)
+
+        local line = groupbox(right, "Line")
+        addSlider(line, "Extend speed", 1, 15, 1)
+        addToggle(line, "Toggle Extend Line", false, stub("Extend Line"))
+        addDivider(line)
+        addSlider(line, "Strength", 300, 5000, 400)
+        addToggle(line, "Super Strength", false, stub("Super Strength"))
+
+        local lag = tabbox(right, "Server Lag", { "Lines", "Packets", "Lobotomy" })
+        addToggle(lag.Lines, "Line-Lag Server", false, stub("Line-Lag Server"))
+        addSlider(lag.Lines, "Lag Strength", 1, 11, 11)
+        addDivider(lag.Lines)
+        addToggle(lag.Lines, "Crazy Line", false, stub("Crazy Line"))
+        addSlider(lag.Lines, "Speed (seconds)", 0, 0.5, 0.04, nil, 2)
+        addButton(lag.Lines, "Off Server", function() notAvailable("Off Server") end)
+        addToggle(lag.Packets, "Packet-Lag Server", false, stub("Packet-Lag Server"))
+        addButton(lag.Packets, "Send One Packet", function() notAvailable("Packets") end)
+        addDivider(lag.Packets)
+        addSlider(lag.Packets, "Packet Size", 0.05, 9.8, 0.35, nil, 2, " MB")
+        addSlider(lag.Packets, "Sending Delay", 0, 5, 0.1, nil, 2, " s")
+        addInput(lag.Packets, "Custom Prefix", "")
+        addButton(lag.Lobotomy, "Break Server (Lobotomy)", function() notAvailable("Lobotomy") end)
+        addDivider(lag.Lobotomy)
+        addSlider(lag.Lobotomy, "Length", 450, 1500, 500)
+    end
+
+    local METHODS = { "Kick", "Void", "Kill", "Bring", "Break Holdable", "Remove Gucci", "Remove Invisibility", "Delete Seatables", "Resolve Desync" }
+
+    -- ==================== TARGET
+    do
+        local page, left, right = newPage("TargetPage")
+        FP.Target = page
+
+        local tg = groupbox(left, "Target")
+        local targets = addPlayerDropdown(tg, "Players", true)
+        addButtonPair(tg, "Select All", function()
+            local all = {}
+            for _, p in ipairs(Players:GetPlayers()) do if p ~= localPlayer then table.insert(all, p.Name) end end
+            targets:SetValue(all)
+        end, "Clear", function() targets:SetValue({}) end)
+
+        local apply = groupbox(left, "Apply")
+        addToggle(apply, "Loop Apply Method", false, stub("Apply"))
+        addToggle(apply, "Loop Apply Method [Server]", false, stub("Apply"))
+        addButton(apply, "Apply Method", function() notAvailable("Apply") end)
+        addButton(apply, "Apply Method [Server]", function() notAvailable("Apply") end)
+
+        local pencil = groupbox(left, "Pencil Kill")
+        addToggle(pencil, "Pencil Ragdoll Kill", false, stub("Pencil Ragdoll Kill"))
+        addLabel(pencil, "Select targets above, then turn it on")
+
+        local ms = groupbox(right, "Method Settings")
+        addDropdown(ms, "Methods", { values = METHODS, default = 1 })
+        addDivider(ms, "Remove-Gucci Settings")
+        addToggle(ms, "Break Player? [Inf Ragdoll]", false, function() end)
+        addToggle(ms, "Pause Your Gucci", false, stub("Pause Gucci"))
+        addButton(ms, "Fix Gucci Remover", function() notAvailable("Gucci Remover") end)
+    end
+
+    -- ==================== BLOBMAN
+    do
+        local page, left, right = newPage("BlobmanPage")
+        FP.Blobman = page
+
+        local tg = groupbox(left, "Target")
+        addPlayerDropdown(tg, "Players", true)
+
+        local follow = groupbox(left, "Follow")
+        addButton(follow, "Jump", function() notAvailable("Blobman Follow") end)
+        addToggle(follow, "Loop Jumping", false, stub("Loop Jumping"))
+        addSlider(follow, "Walk Speed", 0, 100, 16)
+        addSlider(follow, "Jump Power", 0, 150, 50)
+        addSlider(follow, "Hip Height", 0, 10, 0, nil, 1)
+
+        local apply = groupbox(left, "Apply")
+        addToggle(apply, "Loop Apply Method", false, stub("Blobman Apply"))
+        addToggle(apply, "Loop Apply Method [Server]", false, stub("Blobman Apply"))
+        addButton(apply, "Apply Method", function() notAvailable("Blobman Apply") end)
+
+        local settings = groupbox(right, "Settings")
+        addToggle(settings, "Auto Sit Blobman", false, stub("Auto Sit Blobman"))
+        addToggle(settings, "Freeze Blobman", false, stub("Freeze Blobman"))
+
+        local ms = groupbox(right, "Method Settings")
+        addDropdown(ms, "Blobman Method", { values = { "Kick", "Kill", "Bring", "Lock", "Follow", "Remove Gucci" }, default = 1 })
+        addDivider(ms)
+        addToggle(ms, "Net Owner Spam", false, stub("Net Owner Spam"))
+    end
+
+    -- ==================== TOYS
+    do
+        local page, left, right = newPage("ToysPage")
+        FP.Toys = page
+
+        local ta = groupbox(left, "Toys Aura")
+        addToggle(ta, "Enabled", false, stub("Toys Aura"))
+        addDropdown(ta, "Shape", { values = { "Arrow", "Box", "Circle", "Clover", "Cone", "Cross", "Crown", "Cylinder", "Diamond",
+            "Dome", "Double Helix", "Flower", "Galaxy", "Grid", "Heart", "Helix", "Infinity", "Line", "Pyramid",
+            "Ring Stack", "Sphere", "Spiral", "Star", "Torus", "Wall", "Wave" }, default = "Circle" })
+        addDivider(ta, "Grabbing")
+        addDropdown(ta, "Grab Type", { values = { "Aura", "Grab", "None" }, default = 1 })
+        addToggle(ta, "Limit Toys", false, function() end)
+        addToggle(ta, "Only Your Inventory", false, function() end)
+        addToggle(ta, "Only Grab Plot Toys", false, function() end)
+        addToggle(ta, "Exclude Own & Whitelisted", false, function() end)
+        addDropdown(ta, "Toy Whitelist", { values = {}, multi = true })
+        addButtonPair(ta, "Grab All Toys", function() notAvailable("Toys Aura") end, "Release Toys", function() notAvailable("Toys Aura") end)
+        addDivider(ta, "Shape Movement")
+        addToggle(ta, "Face Center", false, function() end)
+        addToggle(ta, "Auto Move", false, function() end)
+        addSlider(ta, "Move Speed", 0.1, 25, 1, nil, 1)
+        addToggle(ta, "Auto Rotate", false, function() end)
+        addSlider(ta, "Rotate Speed", 0.1, 20, 1, nil, 1)
+        addToggle(ta, "Bob", false, function() end)
+        addSlider(ta, "Bob Height", 0, 50, 2, nil, 1)
+        addSlider(ta, "Bob Speed", 0.1, 12, 1, nil, 1)
+        addDivider(ta, "Shape Size")
+        addSlider(ta, "Radius", 5, 200, 15)
+        addSlider(ta, "Height", 0, 200, 5)
+        addSlider(ta, "Spread", 0.25, 3, 1, nil, 2)
+        addSlider(ta, "Rows", 1, 20, 1)
+        addSlider(ta, "Turns", 0, 12, 1, nil, 1)
+        addDivider(ta, "Position")
+        addDropdown(ta, "Position Type", { values = { "You", "Players", "Custom Pos" }, default = 1 })
+        addButton(ta, "Set Custom Position", function() notAvailable("Toys Aura") end)
+        addDivider(ta, "Offset")
+        addSlider(ta, "X Offset", -100, 100, 0)
+        addSlider(ta, "Y Offset", -100, 100, 0)
+        addSlider(ta, "Z Offset", -100, 100, 0)
+        addDivider(ta, "Rotation")
+        addSlider(ta, "X Rotation", -180, 180, 0)
+        addSlider(ta, "Y Rotation", -180, 180, 0)
+        addSlider(ta, "Z Rotation", -180, 180, 0)
+
+        local anchor = groupbox(left, "Anchor System")
+        addButton(anchor, "Release All", function() notAvailable("Anchor System") end)
+
+        local groups = groupbox(left, "Object Groups")
+        addDropdown(groups, "Group", { values = {}, allowNone = true })
+        addButton(groups, "Create Group", function() notAvailable("Object Groups") end)
+        addToggle(groups, "Noclip Toys", false, function() end)
+        addToggle(groups, "Highlight Group", false, function() end)
+        addDivider(groups)
+        addButtonPair(groups, "Add Object", function() notAvailable("Object Groups") end, "Remove Object", function() notAvailable("Object Groups") end)
+        addDivider(groups)
+        addButtonPair(groups, "Anchor / Release", function() notAvailable("Object Groups") end, "Delete Group", function() notAvailable("Object Groups") end)
+
+        local tmisc = groupbox(left, "Misc")
+        addDropdown(tmisc, "Forms", { values = { "Wings", "Cape", "67" }, default = 1 })
+        addToggle(tmisc, "Coconut Forms", false, stub("Coconut Forms"))
+        addSlider(tmisc, "Transparency", 0, 1, 0, nil, 2)
+        addDropdown(tmisc, "Cape Layout", { values = { "2x3", "4x3" }, default = 1 })
+        addLabel(tmisc, "0/13 coconuts used")
+        addDivider(tmisc)
+        addToggle(tmisc, "Break all Holdables", false, stub("Break all Holdables"))
+        addButton(tmisc, "Destroy All Toys", function() notAvailable("Destroy All Toys") end)
+
+        local barrier = groupbox(right, "Barrier")
+        addToggle(barrier, "Disable House Barrier", false, stub("House Barrier"))
+        addLabel(barrier, "Current barrier status: on")
+
+        local effects = groupbox(right, "Effects")
+        addDivider(effects, "Method")
+        addDropdown(effects, "Effects", { values = { "Oven", "Microwave", "Campfire", "Banana", "Ragdoll Kill", "Delete Limbs", "Fling" }, default = 1 })
+        addDivider(effects, "Delete Limb Settings")
+        addDropdown(effects, "Limbs to delete", { values = { "Legs", "Arms", "All" }, default = 3 })
+        addButton(effects, "Apply Effect", function() notAvailable("Effects") end)
+
+        local boom = groupbox(right, "Explosions")
+        addDropdown(boom, "Explosion Type", { values = { "BombMissile", "BombDarkMatter", "BombBalloon", "BallSnowball", "FireworkMissile" }, allowNone = true })
+        addSlider(boom, "How much to fire at once?", 1, 17, 1)
+        addDivider(boom)
+        addToggle(boom, "Auto Explode Target", false, stub("Explosions"))
+
+        local exp = groupbox(right, "Experimental")
+        addDivider(exp, "Anchored Parts")
+        addToggle(exp, "Affects you", false, function() end)
+        addToggle(exp, "Highlight Broken Parts", false, function() end)
+        addButton(exp, "Create Button", function() notAvailable("Experimental") end)
+        addButton(exp, "Break Spawn", function() notAvailable("Experimental") end)
+        addDropdown(exp, "Break Method", { values = { "Non-collidable part", "Kickable part" }, default = 1 })
+        addDivider(exp, "Misc")
+        addButton(exp, "Destroy Train", function() notAvailable("Destroy Train") end)
+        addButton(exp, "Make Tsunami", function() notAvailable("Make Tsunami") end)
+    end
 end
 
 -- ===================== COMMANDS (console + chat commands + commands window) =====================
@@ -7108,26 +7730,41 @@ local function addPageTab(key, title, page)
 	return tab
 end
 
+local homeTab2 = addPageTab("home2", "Home", FP.Home)
 local chatTab = addPageTab("chat", "Chat", ChatPage)
-local protectTab = addPageTab("protect", "Defense", ProtectionsPage)
-local miscTab = addPageTab("misc", "Misc", MiscPage)
-local combatTab = addPageTab("combat", "Combat", CombatPage)
-local targetTab = addPageTab("target", "Target", TargetPage)
-local toysTab = addPageTab("toys", "Toys", ToysPage)
+local protectTab = addPageTab("protect", "Defense", FP.Defense)
 local cmdTab = addPageTab("commands", "Commands", CommandsPage)
+-- ResoHub tabs, each one on the main tab bar (not inside Misc anymore)
+local playerTab = addPageTab("player", "Player", FP.Player)
+local combatTab = addPageTab("combat", "Combat", FP.Combat)
+local targetTab = addPageTab("target", "Target", FP.Target)
+local blobTab = addPageTab("blobman", "Blobman", FP.Blobman)
+local toysTab = addPageTab("toys", "Toys", FP.Toys)
 
 do
+	homeTab.Visible = false -- the original Home tab is unused; homeTab2 (below) is the one shown
 	local order = {
-		{ homeTab, 44 }, { playersTab, 54 }, { chatTab, 38 }, { cmdTab, 70 }, { miscTab, 40 },
-		{ combatTab, 54 }, { protectTab, 56 }, { targetTab, 46 }, { toysTab, 36 },
+		{ homeTab2, 50 }, { playersTab, 62 }, { chatTab, 46 }, { cmdTab, 80 }, { protectTab, 66 },
+		{ playerTab, 56 }, { combatTab, 62 }, { targetTab, 56 }, { blobTab, 68 }, { toysTab, 46 },
 	}
 	local x = 3
 	for _, item in ipairs(order) do
 		item[1].Position = UDim2.new(0, x, 0, 1)
 		item[1].Size = UDim2.new(0, item[2], 0, 18)
-		item[1].TextSize = 15
+		item[1].TextSize = 16
 		x += item[2] + 3
 	end
+	-- more tabs than fit in 500px, so the bar scrolls sideways (drag or mouse wheel)
+	winTabs.CanvasSize = UDim2.new(0, x, 0, 0)
+end
+
+-- jump to a tab from code (Home > Quick Access uses this)
+FP.goTab = function(key)
+	if not extraPages[key] then return end
+	if FP.closeDropdown then FP.closeDropdown() end
+	mode = key
+	pageToken += 1
+	applyVisibility()
 end
 
 -- "+" (same look as X) opens a page with Support Games and Credits
@@ -7167,7 +7804,7 @@ local plusButton = make("TextButton", {
 	ZIndex = 9,
 }, winHide.Parent)
 bind(plusButton.Activated, function()
-	local back = (extraPages[mode] or mode == "home" or mode == "players") and mode or "home"
+	local back = (extraPages[mode] or mode == "home2" or mode == "players") and mode or "home2"
 	openSubPage("more", back)
 end)
 -- when the panel is collapsed the "-" already shows as "+", so hide this one then
@@ -7207,7 +7844,8 @@ local function showPanel()
 		return
 	end
 	expanded = not START_COLLAPSED
-	goHome()
+	mode = "home2"
+	applyVisibility()
 	win.Position = PANEL_POSITION
 	clampWindow()
 	win.Visible = true
